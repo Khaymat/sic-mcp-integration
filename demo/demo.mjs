@@ -37,8 +37,11 @@ function artifact(name) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function waitRpc() {
+async function waitRpc(anvil) {
   for (let i = 0; i < 100; i++) {
+    if (anvil.exitCode !== null || anvil.signalCode !== null) {
+      throw new Error("Anvil exited before RPC was ready");
+    }
     try {
       const res = await fetch(RPC, {
         method: "POST",
@@ -60,7 +63,11 @@ async function main() {
   console.log(`starting anvil: ${bin} --port ${PORT}`);
   const anvil = spawn(bin, ["--port", String(PORT), "--silent"], { stdio: "ignore" });
   try {
-    const chainId = await waitRpc();
+    await new Promise((resolve, reject) => {
+      anvil.once("spawn", resolve);
+      anvil.once("error", reject);
+    });
+    const chainId = await waitRpc(anvil);
     if (chainId !== 31337) throw new Error(`refusing chain ${chainId}, local Anvil only`);
     const chain = defineChain({
       id: 31337, name: "Anvil",
@@ -122,8 +129,8 @@ async function main() {
     const checks = [
       ["status Accepted", task.statusName === "Accepted"],
       ["poster spent 5.000000", before.poster - after.poster === amount],
-      ["worker paid 4.975000", after.worker - before.worker === workerNet],
-      ["treasury fee 0.025000", after.treasury - before.treasury === fee],
+      ["worker paid 4.975000", after.worker - before.worker === 4_975_000n && workerNet === 4_975_000n],
+      ["treasury fee 0.025000", after.treasury - before.treasury === 25_000n && fee === 25_000n],
       ["escrow empty", after.escrow === 0n],
     ];
     for (const [label, ok] of checks) console.log(`   ${ok ? "PASS" : "FAIL"}  ${label}`);
